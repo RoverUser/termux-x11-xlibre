@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - master
+      - xlibre
     paths-ignore:
       - '**.md'
       - 'img/**'
   pull_request:
     branches:
-      - master
+      - xlibre
     paths-ignore:
       - '**.md'
       - 'img/**'
@@ -101,7 +101,7 @@ jobs:
 
     - name: Update Nightly Release
       uses: andelf/nightly-release@main
-      if: github.repository == 'termux/termux-x11' && github.ref == 'refs/heads/master'
+      if: github.repository == 'RoverUser/termux-x11-xlibre' && github.ref == 'refs/heads/xlibre'
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       with:
