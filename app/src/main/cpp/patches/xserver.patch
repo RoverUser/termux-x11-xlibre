@@ -1,27 +1,75 @@
-+++ ./Xext/shm.c
-@@ -193,6 +193,10 @@
+diff --git a/Xext/present/present_scmd.c b/Xext/present/present_scmd.c
+index 53a5bf53e..1e719f968 100644
+--- a/Xext/present/present_scmd.c
++++ b/Xext/present/present_scmd.c
+@@ -615,6 +615,8 @@ present_execute(present_vblank_ptr vblank, uint64_t ust, uint64_t crtc_msc)
+                     damage = &window->clipList;
+ 
+                 DamageDamageRegion(&vblank->window->drawable, damage);
++
++                screen_priv->info->after_flip(vblank->crtc, vblank->event_id, ust, vblank->target_msc, vblank->pixmap);
+                 return;
+             }
+ 
+diff --git a/Xext/shm/shm.c b/Xext/shm/shm.c
+index ff8aba3cd..e99039605 100644
+--- a/Xext/shm/shm.c
++++ b/Xext/shm/shm.c
+@@ -199,6 +199,9 @@ CheckForShmSyscall(void)
  
  #endif
  
 +const DevPrivateKey ShmGetDevPrivateKeyRec(void) {
 +    return shmPixmapPrivateKey;
 +}
-+
+ 
+ /* Multiple calls to dixRegisterPrivateKey with the same arguments are allowed */
  static Bool
- ShmCloseScreen(ScreenPtr pScreen)
- {
-+++ ./Xext/shmint.h
-@@ -80,6 +80,8 @@
- #define SHMDESC_IS_FD(shmdesc)  (0)
+diff --git a/Xext/xkeyboard/ddxLoad.c b/Xext/xkeyboard/ddxLoad.c
+index 7dc56b017..6dc3d3b31 100644
+--- a/Xext/xkeyboard/ddxLoad.c
++++ b/Xext/xkeyboard/ddxLoad.c
+@@ -61,6 +61,9 @@ THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ #define PATHSEPARATOR "/"
  #endif
  
-+extern const DevPrivateKey ShmGetDevPrivateKeyRec(void);
++char* xkbcomp_argv[16] = {0};
++int xkbcomp_argc = 0;
 +
- extern _X_EXPORT void
-  ShmRegisterFuncs(ScreenPtr pScreen, ShmFuncsPtr funcs);
+ static unsigned
+ LoadXKM(unsigned want, unsigned need, const char *keymap, XkbDescPtr *xkbRtrn);
  
-+++ ./dix/dixutils.c
-@@ -506,18 +506,25 @@
+@@ -167,6 +170,25 @@ RunXkbComp(xkbcomp_buffer_callback callback, void *userdata)
+                  xkm_output_dir, keymap) == -1)
+         buf = NULL;
+ 
++    char buf2[256];
++    char buf3[256];
++    sprintf(buf2, "-R%s", XkbBaseDirectory);
++    sprintf(buf3, "%s%s.xkm", xkm_output_dir, keymap);
++    xkbcomp_argv[0] = "xkbcomp";
++    xkbcomp_argv[1] = "-w";
++    xkbcomp_argv[2] = "1";
++    xkbcomp_argv[3] = buf2;
++    xkbcomp_argv[4] = "-xkm";
++    xkbcomp_argv[5] = (char*) xkmfile;
++    xkbcomp_argv[6] = "-em1";
++    xkbcomp_argv[7] = PRE_ERROR_MSG;
++    xkbcomp_argv[8] = "-emp";
++    xkbcomp_argv[9] = ERROR_PREFIX;
++    xkbcomp_argv[10] = "-eml";
++    xkbcomp_argv[11] = POST_ERROR_MSG1;
++    xkbcomp_argv[12] = buf3;
++    xkbcomp_argc = 13;
++
+     free(xkbbasedirflag);
+ 
+     if (!buf) {
+diff --git a/dix/dixutils.c b/dix/dixutils.c
+index 91e69afdb..681bd29f8 100644
+--- a/dix/dixutils.c
++++ b/dix/dixutils.c
+@@ -463,18 +463,25 @@ typedef struct _WorkQueue {
  
  WorkQueuePtr workQueue;
  static WorkQueuePtr *workQueueLast = &workQueue;
@@ -47,15 +95,15 @@
  }
  
  void
-@@ -525,6 +532,7 @@
- {
-     WorkQueuePtr q, *p;
+@@ -486,6 +493,7 @@ ProcessWorkQueue(void)
+     if (!workQueue)
+         return;
  
 +    pthread_spin_lock(&workQueueLock);
      p = &workQueue;
      /*
       * Scan the work queue once, calling each function.  Those
-@@ -533,16 +541,20 @@
+@@ -494,16 +502,20 @@ ProcessWorkQueue(void)
       * QueueWorkProc.
       */
      while ((q = *p)) {
@@ -76,7 +124,7 @@
  }
  
  void
-@@ -550,6 +562,7 @@
+@@ -511,6 +523,7 @@ ProcessWorkQueueZombies(void)
  {
      WorkQueuePtr q, *p;
  
@@ -84,7 +132,7 @@
      p = &workQueue;
      while ((q = *p)) {
          if (q->client && q->client->clientGone) {
-@@ -563,6 +576,7 @@
+@@ -524,6 +537,7 @@ ProcessWorkQueueZombies(void)
          }
      }
      workQueueLast = p;
@@ -92,7 +140,7 @@
  }
  
  Bool
-@@ -578,8 +592,10 @@
+@@ -537,8 +551,10 @@ QueueWorkProc(Bool (*function) (ClientPtr pClient, void *closure),
      q->client = client;
      q->closure = closure;
      q->next = NULL;
@@ -103,8 +151,11 @@
      return TRUE;
  }
  
-+++ ./dix/enterleave.c
-@@ -1541,6 +1541,8 @@
+diff --git a/dix/enterleave.c b/dix/enterleave.c
+index 59a8c3274..1b360875d 100644
+--- a/dix/enterleave.c
++++ b/dix/enterleave.c
+@@ -1542,6 +1542,8 @@ DeviceFocusEvents(DeviceIntPtr dev, WindowPtr from, WindowPtr to, int mode)
      }
  }
  
@@ -113,18 +164,21 @@
  /**
   * Figure out if focus events are necessary and send them to the
   * appropriate windows.
-@@ -1551,6 +1553,9 @@
+@@ -1552,6 +1554,9 @@ DeviceFocusEvents(DeviceIntPtr dev, WindowPtr from, WindowPtr to, int mode)
  void
  DoFocusEvents(DeviceIntPtr pDev, WindowPtr from, WindowPtr to, int mode)
  {
 +    if (from != to)
-+        DDXNotifyFocusChanged();
++       DDXNotifyFocusChanged();
 +
      if (!IsKeyboardDevice(pDev))
          return;
  
-+++ ./dix/main.c
-@@ -268,6 +268,7 @@
+diff --git a/dix/main.c b/dix/main.c
+index fecce1b9d..41e984b3b 100644
+--- a/dix/main.c
++++ b/dix/main.c
+@@ -282,6 +282,7 @@ dix_main(int argc, char *argv[], char *envp[])
          }
  
          NotifyParentProcess();
@@ -132,20 +186,48 @@
  
          InputThreadInit();
  
-+++ ./include/os.h
-@@ -557,6 +557,8 @@
- extern _X_EXPORT void
- ddxGiveUp(enum ExitCode error);
- extern _X_EXPORT void
-+ddxReady(void);
-+extern _X_EXPORT void
- ddxInputThreadInit(void);
- extern _X_EXPORT int
- TimeSinceLastInputEvent(void);
-+++ ./include/xkbfile.h
-@@ -79,6 +79,36 @@
+diff --git a/include/present.h b/include/present.h
+index a4abf5527..80e6f6757 100644
+--- a/include/present.h
++++ b/include/present.h
+@@ -103,6 +103,9 @@ typedef Bool (*present_flip_ptr) (RRCrtcPtr crtc,
+                                   uint64_t target_msc,
+                                   PixmapPtr pixmap,
+                                   Bool sync_flip);
++
++typedef void (*present_after_flip_ptr) ((RRCrtcPtr crtc, uint64_t event_id, uint64_t ust, uint64_t target_msc, PixmapPtr pixma);
++
+ /* Flip pixmap for window, return false if it didn't happen.
+  *
+  * Like present_flip_ptr, additionally with:
+@@ -144,6 +147,7 @@ typedef struct present_screen_info {
+     uint32_t                            capabilities;
+     present_check_flip_ptr              check_flip;
+     present_flip_ptr                    flip;
++    present_after_flip_ptr              after_flip;
+     present_unflip_ptr                  unflip;
+     present_check_flip2_ptr             check_flip2;
  
- /***====================================================================***/
+diff --git a/include/shmint.h b/include/shmint.h
+index 1cd8a773c..370fb2e72 100644
+--- a/include/shmint.h
++++ b/include/shmint.h
+@@ -67,6 +67,8 @@ typedef struct _ShmFuncs {
+ #define SHMDESC_IS_FD(shmdesc)  (0)
+ #endif
+ 
++_X_EXPORT const DevPrivateKey ShmGetPrivateKeyRec(void);
++
+ _X_EXPORT void ShmRegisterFuncs(ScreenPtr pScreen, ShmFuncsPtr funcs);
+ _X_EXPORT void ShmRegisterFbFuncs(ScreenPtr pScreen);
+ 
+diff --git a/include/xkbstr.h b/include/xkbstr.h
+index 9be88efea..919bd9bb1 100644
+--- a/include/xkbstr.h
++++ b/include/xkbstr.h
+@@ -30,6 +30,36 @@ THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ #include <X11/Xdefs.h>
+ #include <X11/extensions/XKB.h>
  
 +#define XkbInternAtom XXkbInternAtom
 +#define XkbAtomText XXkbAtomText
@@ -177,12 +259,27 @@
 +#define XkbNameMatchesPattern XXkbNameMatchesPattern
 +#define _XkbKSCheckCase _XXkbKSCheckCase
 +
- _XFUNCPROTOBEGIN
+ #define	XkbCharToInt(v) ((int) ((v) & 0x80 ? ((v) | (~0xff)) : ((v) & 0x7f)))
+ #define	XkbIntTo2Chars(i, h, l) ((h) = ((i) >> 8) & 0xff, (l) = (i) & 0xff)
  
- extern _X_EXPORT char *XkbIndentText(unsigned   /* size */
-+++ ./os/osinit.c
-@@ -170,13 +170,11 @@
- #endif
+diff --git a/os/ddx_priv.h b/os/ddx_priv.h
+index 1893eebe5..c56874d3d 100644
+--- a/os/ddx_priv.h
++++ b/os/ddx_priv.h
+@@ -23,6 +23,7 @@ void ddxUseMsg(void);
+ 
+ void ddxGiveUp(enum ExitCode error);
+ 
++void ddxReady(void);
+ void ddxInputThreadInit(void);
+ 
+ void OsVendorFatalError(const char *f, va_list args) _X_ATTRIBUTE_PRINTF(1, 0);
+diff --git a/os/osinit.c b/os/osinit.c
+index e4c674b31..a6fa1c389 100644
+--- a/os/osinit.c
++++ b/os/osinit.c
+@@ -152,13 +152,11 @@ OsInit(void)
+     static Bool been_here = FALSE;
  
      if (!been_here) {
 -#if !defined(WIN32) || defined(__CYGWIN__)
@@ -197,17 +294,11 @@
              SIGXCPU,
              SIGXFSZ,
  #ifdef SIGEMT
-+++ ./os/utils.c
-@@ -214,6 +214,8 @@
- {
- #if defined(WIN32) && !defined(__CYGWIN__)
-     return signal(sig, handler);
-+#elif defined(__ANDROID__)
-+    return SIG_DFL;
- #else
-     struct sigaction act, oact;
- 
-@@ -234,7 +236,7 @@
+diff --git a/os/serverlock.c b/os/serverlock.c
+index 36efc9bc0..33d55f462 100644
+--- a/os/serverlock.c
++++ b/os/serverlock.c
+@@ -73,7 +73,7 @@ OR PERFORMANCE OF THIS SOFTWARE.
   * server at a time.  This keeps the servers from stomping on each other
   * if the user forgets to give them different display numbers.
   */
@@ -216,7 +307,7 @@
  #define LOCK_TMP_PREFIX "/.tX"
  #define LOCK_PREFIX "/.X"
  #define LOCK_SUFFIX "-lock"
-@@ -326,7 +328,7 @@
+@@ -154,7 +154,7 @@ LockServer(void)
      i = 0;
      haslock = 0;
      while ((!haslock) && (i++ < 3)) {
@@ -225,7 +316,20 @@
          if (haslock) {
              /*
               * We're done.
-@@ -1421,6 +1423,10 @@
+diff --git a/os/utils.c b/os/utils.c
+index 37c0a45ab..9cd140ed0 100644
+--- a/os/utils.c
++++ b/os/utils.c
+@@ -153,6 +153,8 @@ OsSignal(int sig, OsSigHandlerPtr handler)
+ {
+ #if defined(WIN32) && !defined(__CYGWIN__)
+     return signal(sig, handler);
++#elif defined(__ANDROID__)
++    return SIG_DFL;
+ #else
+     struct sigaction act, oact;
+ 
+@@ -1041,6 +1043,10 @@ static struct pid {
      int pid;
  } *pidlist;
  
@@ -236,83 +340,17 @@
  void *
  Popen(const char *command, const char *type)
  {
-@@ -1484,8 +1490,11 @@
+@@ -1104,8 +1110,11 @@ Popen(const char *command, const char *type)
              }
              close(pdes[1]);
          }
 -        execl("/bin/sh", "sh", "-c", command, (char *) NULL);
 -        _exit(127);
 +
-+        for(int j=1; j<= SIGUNUSED; j++)
++        for(int j=1; i<= SIGUNUSED; j++)
 +            signal(j, SIG_DFL);
 +
 +        _exit(xkbcomp_main(xkbcomp_argc, xkbcomp_argv));
      }
  
      /* Avoid EINTR during stdio calls */
-+++ b/present/present.h
-@@ -93,6 +93,9 @@
-                                   uint64_t target_msc,
-                                   PixmapPtr pixmap,
-                                   Bool sync_flip);
-+
-+typedef void (*present_after_flip_ptr) (RRCrtcPtr crtc, uint64_t event_id, uint64_t ust, uint64_t target_msc, PixmapPtr pixmap);
-+
- /* Flip pixmap for window, return false if it didn't happen.
-  *
-  * Like present_flip_ptr, additionally with:
-@@ -134,6 +137,7 @@
-     uint32_t                            capabilities;
-     present_check_flip_ptr              check_flip;
-     present_flip_ptr                    flip;
-+    present_after_flip_ptr              after_flip;
-     present_unflip_ptr                  unflip;
-     present_check_flip2_ptr             check_flip2;
- 
-+++ b/present/present_scmd.c
-@@ -599,6 +599,8 @@
-                     damage = &window->clipList;
- 
-                 DamageDamageRegion(&vblank->window->drawable, damage);
-+
-+                screen_priv->info->after_flip(vblank->crtc, vblank->event_id, ust, vblank->target_msc, vblank->pixmap);
-                 return;
-             }
- 
-+++ ./xkb/ddxLoad.c
-@@ -56,6 +56,9 @@
- #define PATHSEPARATOR "/"
- #endif
- 
-+char* xkbcomp_argv[16] = {0};
-+int xkbcomp_argc = 0;
-+
- static unsigned
- LoadXKM(unsigned want, unsigned need, const char *keymap, XkbDescPtr *xkbRtrn);
- 
-@@ -152,6 +155,25 @@
-                  xkm_output_dir, keymap) == -1)
-         buf = NULL;
- 
-+    char buf2[256];
-+    char buf3[256];
-+    sprintf(buf2, "-R%s", XkbBaseDirectory);
-+    sprintf(buf3, "%s%s.xkm", xkm_output_dir, keymap);
-+    xkbcomp_argv[0] = "xkbcomp";
-+    xkbcomp_argv[1] = "-w";
-+    xkbcomp_argv[2] = "1";
-+    xkbcomp_argv[3] = buf2;
-+    xkbcomp_argv[4] = "-xkm";
-+    xkbcomp_argv[5] = (char*) xkmfile;
-+    xkbcomp_argv[6] = "-em1";
-+    xkbcomp_argv[7] = PRE_ERROR_MSG;
-+    xkbcomp_argv[8] = "-emp";
-+    xkbcomp_argv[9] = ERROR_PREFIX;
-+    xkbcomp_argv[10] = "-eml";
-+    xkbcomp_argv[11] = POST_ERROR_MSG1;
-+    xkbcomp_argv[12] = buf3;
-+    xkbcomp_argc = 13;
-+
-     free(xkbbasedirflag);
- 
-     if (!buf) {
